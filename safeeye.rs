@@ -1,4 +1,4 @@
-use clap::{App, Arg};
+use clap::{Arg, Command};
 use reqwest::Proxy;
 use rand::seq::SliceRandom;
 use std::error::Error;
@@ -7,7 +7,6 @@ use std::io::{self, BufRead};
 use std::path::Path;
 use std::time::{Duration, Instant};
 use tokio::task;
-use tokio::time::sleep;
 use tracing_subscriber::fmt::Subscriber;
 use tracing_subscriber::EnvFilter;
 
@@ -18,10 +17,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .with_env_filter(EnvFilter::from_default_env())
         .finish();
     tracing::subscriber::set_global_default(subscriber).expect("Failed to set subscriber");
-    console_subscriber::init();
 
     // Command-line argument parsing using clap
-    let matches = App::new("Proxy Forwarder")
+    let matches = Command::new("proxy-forwarder")
         .version("1.0")
         .about("Forwards packets through proxies to a specified URL")
         .arg(Arg::new("url")
@@ -29,36 +27,32 @@ async fn main() -> Result<(), Box<dyn Error>> {
             .long("url")
             .value_name("URL")
             .help("Sets the destination URL")
-            .takes_value(true)
             .required(true))
         .arg(Arg::new("packet")
             .short('p')
             .long("packet")
             .value_name("PACKET")
             .help("Sets the packet data to send")
-            .takes_value(true)
             .required(true))
         .arg(Arg::new("duration")
             .short('d')
             .long("duration")
             .value_name("DURATION")
             .help("Sets the duration to send packets (in seconds)")
-            .takes_value(true)
             .required(true))
         .arg(Arg::new("proxies")
             .short('f')
             .long("file")
             .value_name("FILE")
             .help("Sets the path to the proxy list file")
-            .takes_value(true)
             .required(true))
         .get_matches();
 
     // Get the command-line argument values
-    let url = matches.value_of("url").unwrap();
-    let packet = matches.value_of("packet").unwrap();
-    let duration: u64 = matches.value_of("duration").unwrap().parse()?;
-    let proxy_file_path = matches.value_of("proxies").unwrap();
+    let url = matches.get_one::<String>("url").unwrap();
+    let packet = matches.get_one::<String>("packet").unwrap();
+    let duration: u64 = matches.get_one::<String>("duration").unwrap().parse()?;
+    let proxy_file_path = matches.get_one::<String>("proxies").unwrap();
 
     // Read proxies from the file
     let mut proxies = read_proxies(proxy_file_path)?;
@@ -75,11 +69,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
         let tasks: Vec<_> = chunk.iter().map(|proxy_url| {
             let url = url.to_string();
             let packet = packet.to_string();
-            let end_time = end_time.clone();
+            let end_time = end_time;
+            let proxy_url = proxy_url.clone();
             task::spawn(async move {
                 // Batch sending requests until the duration ends
                 while Instant::now() < end_time {
-                    if let Err(e) = forward_request(&url, proxy_url, &packet).await {
+                    if let Err(e) = forward_request(&url, &proxy_url, &packet).await {
                         eprintln!("Error using proxy {}: {}", proxy_url, e);
                     }
                     // Optionally, add a sleep here to rate limit requests
